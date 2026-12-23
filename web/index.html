@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STM32F407 + LAN8720A · FreeRTOS</title>
+<style>
+:root{--bg:#0b1020;--card:#131a2e;--line:#243152;--txt:#e7edf9;--mut:#8a9bbd;--ok:#33e39b;--bad:#ff5d6c;--acc:#5cc8ff;--acc2:#7b7cff}
+*{box-sizing:border-box}body{margin:0;font-family:ui-sans-serif,system-ui,"Segoe UI",Roboto,Arial,sans-serif;background:radial-gradient(1200px 600px at 20% -10%,#1b2a55 0,transparent 60%),radial-gradient(900px 500px at 110% 10%,#2a1b55 0,transparent 55%),var(--bg);color:var(--txt);min-height:100vh}
+.wrap{max-width:1050px;margin:0 auto;padding:28px 18px 50px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;justify-content:space-between;margin-bottom:22px}
+h1{font-size:clamp(22px,3vw,32px);margin:0;letter-spacing:.2px}
+h1 span{color:var(--acc)}
+.sub{color:var(--mut);font-size:14px;margin-top:4px}
+.pill{display:inline-flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);padding:8px 12px;border-radius:999px;font-size:13px;color:var(--mut)}
+.dot{width:9px;height:9px;border-radius:50%;background:#555}
+.dot.on{background:var(--ok);box-shadow:0 0 12px var(--ok)}
+.dot.off{background:var(--bad);box-shadow:0 0 12px var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.035),transparent 40%),var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;min-height:118px}
+.card h2{font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:var(--mut);margin:0 0 10px;font-weight:600}
+.big{font-size:clamp(24px,3vw,34px);font-weight:700}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.small{font-size:12px;color:var(--mut);margin-top:6px}
+.c4{grid-column:span 4}.c6{grid-column:span 6}.c12{grid-column:span 12}
+@media(max-width:760px){.c4,.c6{grid-column:span 12}}
+canvas{width:100%;height:58px;display:block;margin-top:8px}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--acc)}
+button{background:#1c2747;color:var(--txt);border:1px solid var(--line);padding:8px 12px;border-radius:10px;font-size:13px;cursor:pointer}
+button:hover{border-color:var(--acc);color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--mut);font-weight:600;font-size:11px;letter-spacing:1px;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid rgba(36,49,82,.6);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+tr:last-child td{border-bottom:0}
+.state-R{color:var(--ok)}.state-B{color:var(--acc)}.state-S{color:#ffb454}.state-D{color:var(--bad)}
+footer{color:var(--mut);font-size:12px;margin-top:22px;text-align:center}
+</style></head><body><div class="wrap">
+<header><div><h1>STM32F407 <span>+</span> LAN8720A</h1><div class="sub">Panel de control en tiempo real · FreeRTOS + LwIP</div></div>
+<div class="pill"><span id="dot" class="dot"></span><span id="linkTxt">Comprobando enlace…</span></div></header>
+<div class="grid">
+<div class="card c4"><h2>Red</h2><div class="big mono" id="ip">—</div><div class="small mono" id="mac">—</div><div class="small">Latencia web: <span id="lat" class="mono">—</span> ms</div></div>
+<div class="card c4"><h2>Temperatura del chip</h2><div class="big"><span id="temp">—</span><span style="font-size:16px;color:var(--mut)"> °C</span></div><canvas id="chart" width="300" height="58"></canvas></div>
+<div class="card c4"><h2>Alimentación</h2><div class="big"><span id="vdda">—</span><span style="font-size:16px;color:var(--mut)"> V</span></div><div class="small">VDDA estimada con VREFINT</div><div class="small">Uptime: <span id="up" class="mono">—</span></div></div>
+<div class="card c6"><h2>LED D2 (PA6)</h2><div class="row"><input id="br" type="range" min="0" max="100" value="0"><span id="brTxt" class="mono" style="width:44px;text-align:right">0%</span></div><div class="row" style="margin-top:12px"><button data-b="0">Apagar</button><button data-b="25">25%</button><button data-b="50">50%</button><button data-b="100">Máximo</button></div><div class="small">Tarea led · PWM TIM3 · D3 (PA7) ocupado por CRS_DV</div></div>
+<div class="card c6"><h2>MCU</h2><div class="small mono" id="uid">UID: —</div><div class="small mono" id="chip">—</div><div class="small">Peticiones HTTP: <span id="req" class="mono">0</span></div></div>
+<div class="card c12"><h2>Tareas FreeRTOS</h2><div style="overflow-x:auto"><table><thead><tr><th>Tarea</th><th>Estado</th><th>Prioridad</th><th>Stack libre</th><th>CPU</th></tr></thead><tbody id="tasks"></tbody></table></div><div class="small">Planificador preemptivo · tcpip thread + ethif input + link + http + telemetry + led</div></div>
+</div>
+<footer>Servido por un STM32F407VET6 + LAN8720A · FreeRTOS + LwIP · <span id="host" class="mono"></span></footer>
+</div>
+<script>
+const $=id=>document.getElementById(id);const hist=new Array(60).fill(null);
+const stateNames={R:'Running / Ready',B:'Blocked',S:'Suspended',D:'Deleted'};
+function fmtUp(ms){const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')}
+function draw(){const c=$('chart'),ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);const pts=hist.filter(v=>v!==null);if(pts.length<2)return;const min=Math.min(...pts)-2,max=Math.max(...pts)+2,span=Math.max(1,max-min);ctx.beginPath();hist.forEach((v,i)=>{if(v===null)return;const x=i/(hist.length-1)*w,y=h-((v-min)/span)*(h-8)-4;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y)});ctx.strokeStyle='#5cc8ff';ctx.lineWidth=2;ctx.stroke();ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'rgba(92,200,255,.35)');g.addColorStop(1,'rgba(92,200,255,0)');ctx.fillStyle=g;ctx.fill()}
+let busy=false;
+async function refresh(){if(busy)return;busy=true;const t0=performance.now();try{const r=await fetch('/api/status',{cache:'no-store'});const d=await r.json();
+$('lat').textContent=(performance.now()-t0).toFixed(1);$('ip').textContent=d.ip;$('mac').textContent=d.mac;
+$('dot').className='dot '+(d.link?'on':'off');$('linkTxt').textContent=d.link?'Enlace activo':'Sin enlace';
+$('temp').textContent=d.temp_c.toFixed(1);$('vdda').textContent=d.vdda_v.toFixed(2);$('up').textContent=fmtUp(d.uptime_ms);$('req').textContent=d.requests;
+$('uid').textContent='UID: '+d.uid;$('chip').textContent='Device ID 0x'+d.device_id+' · Flash '+d.flash_kb+' KB · STM32F407VE';
+if(!sliderActive){$('br').value=d.led_brightness;$('brTxt').textContent=d.led_brightness+'%'}
+hist.push(d.temp_c);hist.shift();draw();
+}catch(e){$('linkTxt').textContent='Sin conexión con la placa';$('dot').className='dot off'}busy=false}
+let sliderActive=false,sliderTimer=0;const slider=$('br');
+slider.addEventListener('input',()=>{sliderActive=true;$('brTxt').textContent=slider.value+'%';clearTimeout(sliderTimer);sliderTimer=setTimeout(()=>{sendLed(slider.value);sliderActive=false},120)});
+async function sendLed(v){try{await fetch('/api/led?b='+encodeURIComponent(v),{cache:'no-store'})}catch(e){}refresh()}
+document.querySelectorAll('button[data-b]').forEach(b=>b.addEventListener('click',()=>{slider.value=b.dataset.b;$('brTxt').textContent=b.dataset.b+'%';sendLed(b.dataset.b)}));
+async function refreshTasks(){try{const r=await fetch('/api/tasks',{cache:'no-store'});const arr=await r.json();let h='';for(const t of arr){h+='<tr><td>'+t.name+'</td><td class="state-'+t.state+'">'+(stateNames[t.state]||t.state)+'</td><td>'+t.prio+'</td><td>'+t.stack_free+' B</td><td>'+Number(t.cpu).toFixed(1)+'%</td></tr>'}document.getElementById('tasks').innerHTML=h}catch(e){}}
+$('host').textContent=location.host;refresh();refreshTasks();setInterval(refresh,1000);setInterval(refreshTasks,1000);
+</script></body></html>
